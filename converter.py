@@ -478,34 +478,35 @@ elif output_format == "XML android vector drawable":
             ],
             check=True
         )
+                  xml_files = list(
+                      destination_dir.glob("*.xml")
+                  )
 
-        xml_files = list(destination_dir.glob("*.xml"))
+                  if not xml_files:
+                      raise RuntimeError(
+                          "VectorDrawable XML not generated"
+                      )
 
-        if not xml_files:
-            raise RuntimeError(
-                "VectorDrawable XML not generated"
-            )
+                  final_xml = OUTPUT / (
+                      f"converted-{direction}.xml"
+                  )
 
-        final_xml = OUTPUT / f"converted-{direction}.xml"
+                  xml_files[0].replace(final_xml)
 
-        xml_files[0].replace(final_xml)
+                  if not final_xml.is_file():
+                      raise RuntimeError(
+                          "Final VectorDrawable XML was not created"
+                      )
 
-        if not final_xml.is_file():
-            raise RuntimeError(
-                "Final VectorDrawable XML was not created"
-            )
+                  path_svg.unlink(missing_ok=True)
 
-        path_svg.unlink(missing_ok=True)
+                  print(
+                      f"Android VectorDrawable created: {direction}"
+                  )
 
-        print(
-            f"Android VectorDrawable created: {direction}"
-        )
+          else:
+              raise ValueError(
+                  "Unsupported output format: " + output_format
+              )
 
-else:
-    raise ValueError(
-        "Unsupported output format: " + output_format
-    )
-
-
-print("Conversion completed successfully")
-          
+          print("Conversion completed successfully")
