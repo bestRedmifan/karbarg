@@ -1,0 +1,681 @@
+
+name: SVG converter
+
+on:
+  workflow_dispatch:
+    inputs:
+      svg_version:
+        description: SVG version
+        required: true
+        type: choice
+        options:
+          - SVG 1.0
+          - SVG 1.1
+          - SVG 1.1 second edition
+          - SVG tiny 1.1
+          - SVG basic 1.1
+          - SVG tiny 1.2
+          - SVG 2
+        default: SVG 1.1
+
+      convert_to:
+        description: >-
+          for animation, use only gif and MP4 why?:
+          if you use JPG or PNG only the first frame.
+        required: true
+        type: choice
+        options:
+          - .jpg
+          - .png
+          - .gif
+          - .mp4
+          - XML android vector drawable
+        default: .png
+
+      vector_api:
+        description: Your Android Vector Drawable version
+        required: true
+        type: choice
+        options:
+          - VectorDrawable 1.0 API 21
+          - VectorDrawable API 22
+          - VectorDrawable API 23
+          - VectorDrawable API 24
+          - VectorDrawable API 26
+          - VectorDrawable API 28
+          - VectorDrawable API 29
+          - VectorDrawable API 30
+          - VectorDrawable API 31
+          - VectorDrawable API 32
+          - VectorDrawable API 33
+          - VectorDrawable API 34
+          - VectorDrawable API 35
+          - VectorDrawable API 36
+          - I didn't choose this
+        default: I didn't choose this
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          pip install lxml requests playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Check input
+        run: |
+          test -f inputmedia.svg || {
+            echo "inputmedia.svg not found!"
+            exit 1
+          }
+
+      - name: Convert SVG
+        env:
+          SVG_VERSION: ${{ inputs.svg_version }}
+          CONVERT_TO: ${{ inputs.convert_to }}
+          VECTOR_API: ${{ inputs.vector_api }}
+        run: |
+          cat > converter.py <<'PY'
+          import os
+          import re
+          import io
+          import sys
+          import math
+          import base64
+          import shutil
+          import mimetypes
+          import tempfile
+          import subprocess
+          from pathlib import Path
+          from urllib.parse import urljoin, urlparse, unquote, urldefrag
+          from xml.sax.saxutils import escape, quoteattr
+          from lxml import etree
+          import requests
+          from playwright.sync_api import sync_playwright
+
+          SOURCE = Path("inputmedia.svg")
+          OUT = Path("output")
+          OUT.mkdir(exist_ok=True)
+
+          CONVERT = os.environ["CONVERT_TO"]
+          API = os.environ["VECTOR_API"]
+          SVG_VERSION = os.environ["SVG_VERSION"]
+
+          XLINK = "{http://www.w3.org/1999/xlink}href"
+          ANDROID = "http://schemas.android.com/apk/res/android"
+
+          session = requests.Session()
+          session.headers["User-Agent"] = "SVG-Converter/1.0"
+
+          def download_resource(ref, base):
+              ref = ref.strip().strip("'\"")
+
+              if not ref or ref.startswith("#") or ref.startswith("data:"):
+                  return ref
+
+              url = urljoin(base, ref)
+              url, fragment = urldefrag(url)
+              parsed = urlparse(url)
+
+              if parsed.scheme in ("http", "https"):
+                  response = session.get(url, timeout=45)
+                  response.raise_for_status()
+                  content = response.content
+                  mime = response.headers.get(
+                      "Content-Type",
+                      mimetypes.guess_type(parsed.path)[0]
+                      or "application/octet-stream"
+                  ).split(";")[0]
+
+              elif parsed.scheme == "file":
+                  path = Path(unquote(parsed.path))
+                  if not path.is_file():
+                      raise FileNotFoundError(str(path))
+                  content = path.read_bytes()
+                  mime = mimetypes.guess_type(str(path))[0] or \
+                      "application/octet-stream"
+
+              else:
+                  raise ValueError("Unsupported resource: " + ref)
+
+              encoded = base64.b64encode(content).decode("ascii")
+              result = f"data:{mime};base64,{encoded}"
+              return result + ("#" + fragment if fragment else "")
+
+          URL_PATTERN = re.compile(
+              r"url\(\s*(['\"]?)(.*?)\1\s*\)",
+              re.I
+          )
+
+          def embed_css(css, base):
+              def replace(match):
+                  value = match.group(2).strip()
+                  if not value or value.startswith("#"):
+                      return match.group(0)
+                  return "url(" + quoteattr(
+                      download_resource(value, base)
+                  ) + ")"
+              return URL_PATTERN.sub(replace, css)
+
+          def make_offline(source_tree, direction):
+              tree = etree.fromstring(
+                  etree.tostring(source_tree)
+              ).getroottree()
+              root = tree.getroot()
+              base = SOURCE.resolve().as_uri()
+
+              for element in root.iter():
+                  for attribute in ("href", XLINK):
+                      value = element.get(attribute)
+                      if value:
+                          element.set(
+                              attribute,
+                              download_resource(value, base)
+                          )
+
+                  style = element.get("style")
+                  if style:
+                      element.set(
+                          "style",
+                          embed_css(style, base)
+                      )
+
+                  if etree.QName(element).localname == "style":
+                      if element.text:
+                          element.text = embed_css(
+                              element.text, base
+                          )
+
+              root.set("direction", direction)
+              root.set("dir", direction)
+
+              style = root.get("style", "")
+              root.set(
+                  "style",
+                  style + f";direction:{direction};"
+              )
+
+              return tree
+
+          parser = etree.XMLParser(
+              resolve_entities=False,
+              no_network=True,
+              remove_comments=False,
+              recover=False
+          )
+
+          original = etree.parse(str(SOURCE), parser)
+          original_root = original.getroot()
+
+          rtl_tree = make_offline(original_root, "rtl")
+          ltr_tree = make_offline(original_root, "ltr")
+
+          rtl_file = OUT / "offline-rtl.svg"
+          ltr_file = OUT / "offline-ltr.svg"
+
+          for tree, path in (
+              (rtl_tree, rtl_file),
+              (ltr_tree, ltr_file)
+          ):
+              tree.write(
+                  str(path),
+                  encoding="UTF-8",
+                  xml_declaration=True,
+                  pretty_print=True
+              )
+
+          print("Offline SVG files created.")
+
+          def dimensions(root):
+              viewbox = root.get("viewBox")
+              if viewbox:
+                  values = [
+                      float(x) for x in
+                      re.split(r"[\s,]+", viewbox.strip())
+                  ]
+                  if len(values) == 4:
+                      return (
+                          max(1, int(values[2])),
+                          max(1, int(values[3]))
+                      )
+
+              def size(value, default):
+                  if not value:
+                      return default
+                  match = re.search(r"[\d.]+", value)
+                  return max(1, int(float(match.group()))) \
+                      if match else default
+
+              return (
+                  size(root.get("width"), 512),
+                  size(root.get("height"), 512)
+              )
+
+          def has_animation(svg):
+              patterns = [
+                  r"<\s*animate(?:Transform|Motion)?\b",
+                  r"<\s*set\b",
+                  r"@keyframes",
+                  r"animation\s*:"
+              ]
+              return any(
+                  re.search(p, svg, re.I)
+                  for p in patterns
+              )
+
+          def render_frames(svg_file, frame_dir, animated):
+              root = etree.parse(str(svg_file)).getroot()
+              width, height = dimensions(root)
+
+              scale = min(1, 2048 / max(width, height))
+              width = max(1, int(width * scale))
+              height = max(1, int(height * scale))
+
+              svg = svg_file.read_text(encoding="utf-8")
+              fps = 15
+              count = 450 if animated else 1
+
+              frame_dir.mkdir(parents=True, exist_ok=True)
+
+              with sync_playwright() as p:
+                  browser = p.chromium.launch()
+                  page = browser.new_page(
+                      viewport={
+                          "width": width,
+                          "height": height
+                      },
+                      device_scale_factor=1
+                  )
+
+                  html = (
+                      '<html><head><style>'
+                      '*{margin:0;padding:0}'
+                      'html,body{width:100%;height:100%;'
+                      'overflow:hidden;background:transparent}'
+                      'svg{width:100%;height:100%;display:block}'
+                      '</style></head><body>'
+                      + svg +
+                      '</body></html>'
+                  )
+
+                  page.set_content(
+                      html,
+                      wait_until="load",
+                      timeout=60000
+                  )
+
+                  page.wait_for_timeout(500)
+
+                  page.evaluate("""
+                    () => {
+                      const s = document.querySelector('svg');
+                      if (s && s.pauseAnimations) {
+                        s.pauseAnimations();
+                      }
+                      document.getAnimations().forEach(a => a.pause());
+                    }
+                  """)
+
+                  for i in range(count):
+                      t = i / fps
+
+                      page.evaluate("""
+                        (t) => {
+                          const s = document.querySelector('svg');
+                          if (s && s.setCurrentTime) {
+                            s.setCurrentTime(t);
+                          }
+                          document.getAnimations().forEach(a => {
+                            a.currentTime = t * 1000;
+                          });
+                        }
+                      """, t)
+
+                      page.wait_for_timeout(20)
+
+                      page.screenshot(
+                          path=str(
+                              frame_dir / f"frame_{i:05d}.png"
+                          ),
+                          omit_background=True
+                      )
+
+                  browser.close()
+
+          def make_color(value, default="#FF000000"):
+              if not value:
+                  return default
+
+              value = value.strip().lower()
+
+              named = {
+                  "black": "#FF000000",
+                  "white": "#FFFFFFFF",
+                  "red": "#FFFF0000",
+                  "green": "#FF008000",
+                  "blue": "#FF0000FF",
+                  "yellow": "#FFFFFF00",
+                  "gray": "#FF808080",
+                  "grey": "#FF808080",
+                  "transparent": "#00000000",
+                  "none": "#00000000"
+              }
+
+              if value in named:
+                  return named[value]
+
+              if value.startswith("#"):
+                  h = value[1:]
+                  if len(h) == 3:
+                      h = "".join(c * 2 for c in h)
+                  if len(h) == 6:
+                      return "#FF" + h.upper()
+                  if len(h) == 8:
+                      return "#" + h.upper()
+
+              match = re.match(
+                  r"rgba?\(([^)]+)\)", value
+              )
+              if match:
+                  nums = [
+                      x.strip() for x in
+                      match.group(1).split(",")
+                  ]
+                  if len(nums) >= 3:
+                      rgb = [
+                          max(0, min(255, int(float(x))))
+                          for x in nums[:3]
+                      ]
+                      alpha = 255
+                      if len(nums) == 4:
+                          alpha = max(
+                              0,
+                              min(255, round(float(nums[3]) * 255))
+                          )
+                      return "#{:02X}{:02X}{:02X}{:02X}".format(
+                          alpha, *rgb
+                      )
+
+              raise ValueError(
+                  "Unsupported Android color: " + value
+              )
+
+          def create_vector_xml(svg_file, output_file):
+              if API == "I didn't choose this":
+                  raise ValueError(
+                      "Choose a VectorDrawable API for XML."
+                  )
+
+              root = etree.parse(str(svg_file)).getroot()
+              width, height = dimensions(root)
+
+              viewbox = root.get("viewBox")
+              if viewbox:
+                  values = [
+                      float(x) for x in
+                      re.split(r"[\s,]+", viewbox.strip())
+                  ]
+                  if len(values) == 4:
+                      width, height = values[2], values[3]
+
+              paths = []
+
+              def add_path(d, element):
+                  if not d:
+                      return
+
+                  fill = make_color(
+                      element.get("fill", "black")
+                  )
+                  stroke_value = element.get("stroke", "none")
+                  stroke = make_color(stroke_value)
+                  attrs = [
+                      f"android:pathData={quoteattr(d)}",
+                      f"android:fillColor={quoteattr(fill)}"
+                  ]
+
+                  opacity = float(
+                      element.get("opacity", 1)
+                  )
+                  fill_opacity = float(
+                      element.get("fill-opacity", 1)
+                  )
+                  stroke_opacity = float(
+                      element.get("stroke-opacity", 1)
+                  )
+
+                  if opacity < 1 or fill_opacity < 1:
+                      attrs.append(
+                          f'android:fillAlpha="{opacity * fill_opacity}"'
+                      )
+
+                  if stroke != "#00000000":
+                      attrs.extend([
+                          f"android:strokeColor={quoteattr(stroke)}",
+                          f"android:strokeWidth={quoteattr(element.get('stroke-width', '1'))}"
+                      ])
+                      if stroke_opacity < 1:
+                          attrs.append(
+                              f'android:strokeAlpha="{opacity * stroke_opacity}"'
+                          )
+
+                  paths.append(
+                      "    <path " + " ".join(attrs) + " />"
+                  )
+
+              for element in root.iter():
+                  tag = etree.QName(element).localname
+
+                  if tag == "path":
+                      add_path(element.get("d"), element)
+
+                  elif tag == "rect":
+                      x = float(element.get("x", 0))
+                      y = float(element.get("y", 0))
+                      w = float(element.get("width", 0))
+                      h = float(element.get("height", 0))
+                      rx = float(element.get("rx", 0))
+                      ry = float(element.get("ry", rx))
+
+                      if rx or ry:
+                          rx = min(rx, w / 2)
+                          ry = min(ry, h / 2)
+                          d = (
+                              f"M{x+rx},{y} H{x+w-rx} "
+                              f"Q{x+w},{y} {x+w},{y+ry} "
+                              f"V{y+h-ry} Q{x+w},{y+h} "
+                              f"{x+w-rx},{y+h} H{x+rx} "
+                              f"Q{x},{y+h} {x},{y+h-ry} "
+                              f"V{y+ry} Q{x},{y} {x+rx},{y} Z"
+                          )
+                      else:
+                          d = (
+                              f"M{x},{y} h{w} v{h} h{-w} Z"
+                          )
+                      add_path(d, element)
+
+                  elif tag == "circle":
+                      cx = float(element.get("cx", 0))
+                      cy = float(element.get("cy", 0))
+                      r = float(element.get("r", 0))
+                      d = (
+                          f"M{cx-r},{cy} "
+                          f"a{r},{r} 0 1 0 {2*r},0 "
+                          f"a{r},{r} 0 1 0 {-2*r},0 Z"
+                      )
+                      add_path(d, element)
+
+                  elif tag == "ellipse":
+                      cx = float(element.get("cx", 0))
+                      cy = float(element.get("cy", 0))
+                      rx = float(element.get("rx", 0))
+                      ry = float(element.get("ry", 0))
+                      d = (
+                          f"M{cx-rx},{cy} "
+                          f"a{rx},{ry} 0 1 0 {2*rx},0 "
+                          f"a{rx},{ry} 0 1 0 {-2*rx},0 Z"
+                      )
+                      add_path(d, element)
+
+                  elif tag == "line":
+                      d = (
+                          f"M{element.get('x1', 0)},"
+                          f"{element.get('y1', 0)} "
+                          f"L{element.get('x2', 0)},"
+                          f"{element.get('y2', 0)}"
+                      )
+                      add_path(d, element)
+
+                  elif tag in ("polygon", "polyline"):
+                      nums = re.findall(
+                          r"-?\d+(?:\.\d+)?",
+                          element.get("points", "")
+                      )
+                      if len(nums) >= 4 and len(nums) % 2 == 0:
+                          d = "M" + nums[0] + "," + nums[1]
+                          for i in range(2, len(nums), 2):
+                              d += " L" + nums[i] + "," + nums[i+1]
+                          if tag == "polygon":
+                              d += " Z"
+                          add_path(d, element)
+
+              if not paths:
+                  raise ValueError(
+                      "No supported vector shapes found."
+                  )
+
+              xml = [
+                  '<?xml version="1.0" encoding="utf-8"?>',
+                  f'<vector xmlns:android="{ANDROID}"',
+                  '    android:width="24dp"',
+                  '    android:height="24dp"',
+                  f'    android:viewportWidth="{width}"',
+                  f'    android:viewportHeight="{height}">',
+                  *paths,
+                  '</vector>'
+              ]
+
+              output_file.write_text(
+                  "\n".join(xml),
+                  encoding="utf-8"
+              )
+
+          for direction, svg_file in (
+              ("rtl", rtl_file),
+              ("ltr", ltr_file)
+          ):
+              target = OUT / f"converted-{direction}"
+
+              if CONVERT == "XML android vector drawable":
+                  create_vector_xml(
+                      svg_file,
+                      target.with_suffix(".xml")
+                  )
+                  continue
+
+              if CONVERT not in (
+                  ".png", ".jpg", ".gif", ".mp4"
+              ):
+                  raise ValueError("Unsupported output format")
+
+              svg_text = svg_file.read_text(
+                  encoding="utf-8"
+              )
+              animated = has_animation(svg_text)
+
+              frame_dir = Path(
+                  
+                  tempfile.mkdtemp(prefix="svgframes_")
+              )
+
+              render_frames(
+                  svg_file,
+                  frame_dir,
+                  animated and CONVERT in (".gif", ".mp4")
+              )
+
+              pattern = str(frame_dir / "frame_%05d.png")
+              first = frame_dir / "frame_00000.png"
+
+              if CONVERT == ".png":
+                  shutil.copy2(
+                      first,
+                      target.with_suffix(".png")
+                  )
+
+              elif CONVERT == ".jpg":
+                  subprocess.run([
+                      "ffmpeg", "-y",
+                      "-i", str(first),
+                      "-frames:v", "1",
+                      "-vf", "format=rgb24",
+                      "-q:v", "2",
+                      str(target.with_suffix(".jpg"))
+                  ], check=True)
+
+              elif CONVERT == ".gif":
+                  subprocess.run([
+                      "ffmpeg", "-y",
+                      "-framerate", "15",
+                      "-i", pattern,
+                      "-vf",
+                      "split[s0][s1];"
+                      "[s0]palettegen[p];"
+                      "[s1][p]paletteuse",
+                      "-loop", "0",
+                      "-t", "30",
+                      str(target.with_suffix(".gif"))
+                  ], check=True)
+
+              elif CONVERT == ".mp4":
+                  subprocess.run([
+                      "ffmpeg", "-y",
+                      "-framerate", "15",
+                      "-i", pattern,
+                      "-c:v", "libx264",
+                      "-pix_fmt", "yuv420p",
+                      "-vf",
+                      "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                      "-movflags", "+faststart",
+                      "-t", "30",
+                      str(target.with_suffix(".mp4"))
+                  ], check=True)
+
+              shutil.rmtree(frame_dir, ignore_errors=True)
+
+          expected = [
+              "offline-rtl.svg",
+              "offline-ltr.svg",
+              f"converted-rtl{'.xml' if CONVERT.startswith('XML') else CONVERT}",
+              f"converted-ltr{'.xml' if CONVERT.startswith('XML') else CONVERT}"
+          ]
+
+          for name in expected:
+              if not (OUT / name).is_file():
+                  raise RuntimeError(
+                      "Missing output: " + name
+                  )
+
+          print("All four output files created successfully.")
+          print("SVG version:", SVG_VERSION)
+          print("Vector API:", API)
+          PY
+
+          python converter.py
+
+      - name: Upload converted files
+        uses: actions/upload-artifact@v4
+        with:
+          name: SVG-converter-output
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
+          
