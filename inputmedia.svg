@@ -1,0 +1,85 @@
+
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="210mm" height="297mm"
+     viewBox="0 0 794 1123">
+
+  <rect width="794" height="1123" fill="#fff"/>
+
+  <rect x="22" y="22" width="750" height="1079"
+        rx="16" fill="none" stroke="#263b63" stroke-width="2"/>
+
+  <text x="397" y="65" text-anchor="middle"
+        font-size="27" font-weight="bold"
+        fill="#263b63">آزمون ریاضی پایه چهارم</text>
+
+  <text x="397" y="96" text-anchor="middle"
+        font-size="14" fill="#555">کاربرگ تمرینی — ۲۰ سؤال</text>
+
+  <path d="M45 115 H749" stroke="#263b63" stroke-width="2"/>
+
+  <g font-size="16" fill="#222" text-anchor="end">
+    <text x="740" y="153">نام و نام خانوادگی: ........................</text>
+    <text x="740" y="184">تاریخ: ........................</text>
+  </g>
+
+  <g font-size="17" fill="#222" text-anchor="end">
+    <text x="750" y="245">۱. حاصل ۳۴۵ + ۲۷۸ را بنویسید.</text>
+    <text x="750" y="325">۲. حاصل ۹۰۰ − ۴۵۶ را پیدا کنید.</text>
+    <text x="750" y="405">۳. حاصل ۲۴ × ۶ را حساب کنید.</text>
+    <text x="750" y="485">۴. حاصل ۸۴ ÷ ۷ را بنویسید.</text>
+    <text x="750" y="565">۵. عدد ۴۵۶۷ را با حروف بنویسید.</text>
+    <text x="750" y="645">۶. ارزش مکانی رقم ۸ در ۳۸۲۵ چیست؟</text>
+    <text x="750" y="725">۷. کدام بزرگ‌تر است؟ ۳/۴ یا ۱/۴</text>
+    <text x="750" y="805">۸. یک‌چهارم عدد ۲۰ چند می‌شود؟</text>
+    <text x="750" y="885">۹. محیط مربعی با ضلع ۶ سانتی‌متر چقدر است؟</text>
+    <text x="750" y="965">۱۰. مساحت مستطیل ۵ در ۸ چقدر است؟</text>
+  </g>
+
+  <g stroke="#aaa" stroke-width="1" stroke-dasharray="4 4">
+    <path d="M45 270 H749"/>
+    <path d="M45 350 H749"/>
+    <path d="M45 430 H749"/>
+    <path d="M45 510 H749"/>
+    <path d="M45 590 H749"/>
+    <path d="M45 670 H749"/>
+    <path d="M45 750 H749"/>
+    <path d="M45 830 H749"/>
+    <path d="M45 910 H749"/>
+    <path d="M45 990 H749"/>
+  </g>
+
+  <path d="M397 210 V1000" stroke="#263b63"
+        stroke-width="1.5"/>
+
+  <g font-size="17" fill="#222" text-anchor="end">
+    <text x="375" y="245">۱۱. حاصل ۱۲۵ × ۴ چیست؟</text>
+    <text x="375" y="325">۱۲. حاصل ۷۲۰ ÷ ۹ چیست؟</text>
+    <text x="375" y="405">۱۳. عدد بعدی را بنویسید: ۵، ۱۰، ۱۵، ...</text>
+    <text x="375" y="485">۱۴. یک ساعت چند دقیقه است؟</text>
+    <text x="375" y="565">۱۵. ۲ متر چند سانتی‌متر است؟</text>
+    <text x="375" y="645">۱۶. زاویه راست چند درجه است؟</text>
+    <text x="375" y="725">۱۷. کوچک‌ترین عدد چهاررقمی چیست؟</text>
+    <text x="375" y="805">۱۸. حاصل ۲۵ + ۳۵ + ۴۰ چیست؟</text>
+    <text x="375" y="885">۱۹. ۳/۵ از ۲۰ چند می‌شود؟</text>
+    <text x="375" y="965">۲۰. عدد ۶۳۲۱ را از کوچک به بزرگ گرد کنید (صدگان).</text>
+  </g>
+
+  <g stroke="#aaa" stroke-width="1" stroke-dasharray="4 4">
+    <path d="M45 270 H375"/>
+    <path d="M45 350 H375"/>
+    <path d="M45 430 H375"/>
+    <path d="M45 510 H375"/>
+    <path d="M45 590 H375"/>
+    <path d="M45 670 H375"/>
+    <path d="M45 750 H375"/>
+    <path d="M45 830 H375"/>
+    <path d="M45 910 H375"/>
+    <path d="M45 990 H375"/>
+  </g>
+
+  <text x="397" y="1050" text-anchor="middle"
+        font-size="17" fill="#263b63"
+        font-weight="bold">موفق باشید! ⭐</text>
+
+</svg>
+      
